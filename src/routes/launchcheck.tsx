@@ -13,7 +13,7 @@ import { currentCohort, dayDate, cohortDay, fmtDate } from '../lib/content';
 export const launchCheck = new Hono<AppEnv>();
 launchCheck.use('*', requireAdminOrFacultyAllowed);
 
-const REQUIRED_OFF = [['2026-11-26', 'Thanksgiving'], ['2026-12-24', 'Christmas Eve'], ['2026-12-25', 'Christmas Day']] as const;
+const REQUIRED_OFF = [['2026-11-27', 'Day after Thanksgiving'], ['2026-11-30', 'Monday after Thanksgiving'], ['2026-12-24', 'Christmas Eve'], ['2026-12-25', 'Christmas Day']] as const;
 
 // Typed variants (trailing slash, no hyphen) go to the page instead of "not found".
 launchCheck.get('/launch-check/', (c) => c.redirect('/admin/launch-check'));
