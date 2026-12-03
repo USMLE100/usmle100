@@ -36,6 +36,7 @@ import m0036 from '../../migrations/0036_terms_exam_list.sql';
 import m0037 from '../../migrations/0037_video_length_follows_video.sql';
 import m0038 from '../../migrations/0038_nov18_day_off.sql';
 import m0039 from '../../migrations/0039_thanksgiving_days_off.sql';
+import m0040 from '../../migrations/0040_thanksgiving_taught.sql';
 
 /**
  * Database migrations run by the Worker itself on first request, so deploys
@@ -80,6 +81,7 @@ const MIGRATIONS: [string, string][] = [
   ['0037_video_length_follows_video', m0037],
   ['0038_nov18_day_off', m0038],
   ['0039_thanksgiving_days_off', m0039],
+  ['0040_thanksgiving_taught', m0040],
 ];
 
 export function statements(sql: string): string[] {
