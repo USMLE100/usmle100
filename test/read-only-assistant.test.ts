@@ -99,3 +99,11 @@ describe('read-only Assistant account', () => {
     expect(await db.prepare('SELECT role, read_only FROM users WHERE id = ?').bind(a.id).first<any>()).toEqual({ role: 'student', read_only: 0 });
   });
 });
+
+describe('passkey page buttons (owner, 3 Dec 2026)', () => {
+  it('connects every "confirm with my passkey" button, not just the first', async () => {
+    const { PASSKEY_PAGE_JS } = await import('../src/routes/passkeys');
+    expect(PASSKEY_PAGE_JS).toContain(`document.querySelectorAll('[data-pk="auth"]').forEach`);
+    expect(PASSKEY_PAGE_JS).not.toContain(`var go=document.querySelector('[data-pk="auth"]')`);
+  });
+});

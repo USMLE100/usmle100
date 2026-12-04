@@ -69,8 +69,8 @@ var add=document.querySelector('[data-pk="add"]');if(add)add.onclick=function(){
  u100pk.register(n&&n.value||'').then(function(j){if(!j.ok){add.disabled=false;return say(j.error||'That didn’t work. Please try again.',true)}
   if(j.codes){var box=document.getElementById('pk-codes');box.hidden=false;box.querySelector('pre').textContent=j.codes.join('\\n');say('Passkey added. Save your recovery codes now: they are shown only once.');add.disabled=false;var d=document.getElementById('pk-done');if(d)d.hidden=false;return}
   location.href='/account/passkeys?ok=1'}).catch(function(e){add.disabled=false;say(e&&e.name==='NotAllowedError'?'The request was cancelled or timed out.':'That didn’t work: '+(e&&e.message||'unknown error'),true)})};
-var go=document.querySelector('[data-pk="auth"]');if(go)go.onclick=function(){go.disabled=true;say('Follow your device’s prompt…');
- u100pk.authenticate(go.dataset.purpose).then(function(j){if(!j.ok){go.disabled=false;return say(j.error||'That passkey wasn’t accepted.',true)}location.href=go.dataset.next||'/dashboard'}).catch(function(e){go.disabled=false;say(e&&e.name==='NotAllowedError'?'The request was cancelled or timed out.':'That didn’t work: '+(e&&e.message||'unknown error'),true)})};
+document.querySelectorAll('[data-pk="auth"]').forEach(function(go){go.onclick=function(){go.disabled=true;say('Follow your device’s prompt…');
+ u100pk.authenticate(go.dataset.purpose).then(function(j){if(!j.ok){go.disabled=false;return say(j.error||'That passkey wasn’t accepted.',true)}location.href=go.dataset.next||'/dashboard'}).catch(function(e){go.disabled=false;say(e&&e.name==='NotAllowedError'?'The request was cancelled or timed out.':'That didn’t work: '+(e&&e.message||'unknown error'),true)})}});
 })();`;
 
 // ---------- Manage (and the mandatory first setup for staff) ----------
