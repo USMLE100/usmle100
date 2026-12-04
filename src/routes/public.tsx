@@ -393,8 +393,9 @@ const PwField = (p: { label: string; name: string; autocomplete: string; minleng
 const EYE_JS = `document.querySelectorAll('[data-eye]').forEach(function(b){b.addEventListener('click',function(){var i=b.previousElementSibling,show=i.type==='password';i.type=show?'text':'password';b.setAttribute('aria-label',show?'Hide password':'Show password');b.classList.toggle('on',show);});});`;
 
 /** Students may use 2 registered devices; staff are not limited but their device is still recorded. */
-async function deviceGate(c: Context<AppEnv>, userId: number, role: string): Promise<DeviceCheck> {
-  if (role !== 'student') return { ok: true, hash: await sha256Hex(deviceToken(c)) };
+async function deviceGate(c: Context<AppEnv>, userId: number, role: string, readOnly = false): Promise<DeviceCheck> {
+  // The read-only Assistant is held to registered devices like a student (new devices need the owner's approval).
+  if (role !== 'student' && !readOnly) return { ok: true, hash: await sha256Hex(deviceToken(c)) };
   return checkDevice(c, userId);
 }
 const DEVICE_MSG: Record<'new' | 'pending' | 'declined', string> = {
@@ -622,9 +623,9 @@ publicRoutes.post('/sign-in', async (c) => {
     const minutes = Math.max(1, Math.ceil(wait / 60));
     return c.html(<AuthPage mode="in" error={`Too many sign-in attempts. Please wait ${minutes} minute${minutes === 1 ? '' : 's'} and try again.`} email={email} user={null} contact={contact} />, 429);
   }
-  const u = await c.env.DB.prepare('SELECT id, role, password_hash, password_salt FROM users WHERE email = ?')
+  const u = await c.env.DB.prepare('SELECT id, role, password_hash, password_salt, read_only FROM users WHERE email = ?')
     .bind(email)
-    .first<{ id: number; role: string; password_hash: string; password_salt: string }>();
+    .first<{ id: number; role: string; password_hash: string; password_salt: string; read_only: number }>();
   const ok = u ? await verifyPassword(password, u.password_hash, u.password_salt) : (await hashPassword(password), false);
   if (!u || !ok) {
     const nowLocked = await recordFailure(c.env.DB, email, ip);
@@ -634,7 +635,7 @@ publicRoutes.post('/sign-in', async (c) => {
   }
   await clearFailures(c.env.DB, email);
   const where = { country: c.req.header('cf-ipcountry') ?? null, device: deviceLabel(c.req.header('user-agent') ?? '') };
-  const dev = await deviceGate(c, u.id, u.role);
+  const dev = await deviceGate(c, u.id, u.role, u.read_only === 1);
   if (!dev.ok) {
     await audit(c.env.DB, { actorId: u.id, action: 'signin.device_blocked', targetUserId: u.id, detail: { ...where, reason: dev.reason }, ip });
     return c.html(<AuthPage mode="in" error={DEVICE_MSG[dev.reason]} email={email} user={null} contact={contact} />, 403);

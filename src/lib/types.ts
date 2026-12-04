@@ -55,6 +55,8 @@ export type User = {
   onboarded_at?: string | null;
   /** The owner: final authority over admins, money, access changes and reinstatement. */
   is_owner?: number;
+  /** 1 = the read-only Assistant account (owner sets it on Admin → Team): may look at admin pages, never change anything. */
+  read_only?: number;
   /** active | warned | suspended */
   status?: string;
   status_reason?: string | null;
@@ -93,4 +95,6 @@ export const isStaff = (u: User | null) => !!u && (u.role === 'admin' || u.role 
 /** Admin only: prices, settings, schedule, student access and the team. */
 export const isAdmin = (u: User | null) => !!u && u.role === 'admin';
 /** The owner (an admin with final authority). */
+/** The read-only Assistant account: every change is refused by the server (lib/auth readOnlyGuard). */
+export const isReadOnly = (u: User | null) => !!u && u.read_only === 1;
 export const isOwner = (u: User | null) => !!u && u.role === 'admin' && u.is_owner === 1;

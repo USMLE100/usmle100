@@ -9,7 +9,7 @@ import { syncDurations } from './lib/catalog';
 import { pruneLoginAttempts } from './lib/ratelimit';
 import { pruneResetTokens } from './lib/reset';
 import { zoom } from './routes/zoom';
-import { loadUser, pruneSessions, sameOrigin } from './lib/auth';
+import { loadUser, pruneSessions, readOnlyGuard, sameOrigin } from './lib/auth';
 import { loadShell } from './lib/shell';
 import { ensureMigrated } from './lib/migrate';
 import { checkDatabase, ensureStagingOwner, isProduction, LIVE_BUNNY_LIBRARY_ID, markDatabase, maskEmail, safeEnv } from './lib/environment';
@@ -162,6 +162,8 @@ app.get('/__staging', async (c) => {
 });
 app.use('*', loadUser);
 app.use('*', sameOrigin);
+// The read-only Assistant account can never change anything (lib/auth).
+app.use('*', readOnlyGuard);
 // Top-bar and menu data (study streak, lecture progress) for signed-in page views.
 app.use('*', async (c, next) => {
   const user = c.get('user');

@@ -55,6 +55,15 @@ export async function verifyPassword(password: string, hash: string, salt: strin
 /** Sessions end after 30 minutes without activity and 24 hours after sign-in (R088, R089, R090). */
 export const IDLE_SECONDS = 30 * 60;
 export const MAX_SESSION_SECONDS = 24 * 3600;
+/**
+ * The read-only Assistant account (owner, 3 Dec 2026) stays signed in while it is used: it ends after 3 days without
+ * activity, and at most 90 days after sign-in. It can only look, never change anything (readOnlyGuard).
+ */
+export const READ_ONLY_IDLE_SECONDS = 3 * 86400;
+export const READ_ONLY_MAX_SESSION_SECONDS = 90 * 86400;
+/** Session limits for an account: the Assistant's longer ones, or everyone else's. */
+export const sessionLimits = (readOnly: unknown) =>
+  readOnly === 1 || readOnly === true ? { idle: READ_ONLY_IDLE_SECONDS, max: READ_ONLY_MAX_SESSION_SECONDS } : { idle: IDLE_SECONDS, max: MAX_SESSION_SECONDS };
 /** Owner-only actions need the password re-entered within this many seconds (until passkeys exist). */
 export const REAUTH_SECONDS = 15 * 60;
 const epoch = () => Math.floor(Date.now() / 1000);
@@ -63,13 +72,15 @@ const epoch = () => Math.floor(Date.now() / 1000);
 export async function createSession(c: Context<AppEnv>, userId: number, deviceId?: string | null, verifyReason?: string | null) {
   const raw = toB64(crypto.getRandomValues(new Uint8Array(32))).replace(/[+/=]/g, (m) => ({ '+': '-', '/': '_', '=': '' })[m]!);
   const t = epoch();
+  const readOnly = (await c.env.DB.prepare('SELECT read_only FROM users WHERE id = ?').bind(userId).first<{ read_only: number }>())?.read_only === 1;
+  const lim = sessionLimits(readOnly);
   await c.env.DB.prepare(
     'INSERT INTO sessions (token_hash, user_id, expires_at, created_at, last_seen_at, reauth_at, ip, user_agent, country, device_id, verify_pending, verify_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
   )
     .bind(
       await sha256Hex(raw),
       userId,
-      new Date((t + MAX_SESSION_SECONDS) * 1000).toISOString(),
+      new Date((t + lim.max) * 1000).toISOString(),
       t,
       t,
       // A sign-in still waiting for its second step (passkey or sign-in check) is not a fresh confirmation:
@@ -88,6 +99,8 @@ export async function createSession(c: Context<AppEnv>, userId: number, deviceId
     secure: new URL(c.req.url).protocol === 'https:',
     sameSite: 'Lax',
     path: '/',
+    // The Assistant's sign-in must survive the browser restarting; everyone else's cookie ends with the browser.
+    ...(readOnly ? { maxAge: lim.max } : {}),
   });
 }
 
@@ -114,7 +127,7 @@ export async function loadUser(c: Context<AppEnv>, next: Next) {
     const t = epoch();
     const row = await c.env.DB.prepare(
       `SELECT u.id, u.email, u.name, u.role, u.exam_date, u.exam, u.onboarded_at, u.is_owner, u.status, u.status_reason, u.warnings, u.birth_date,
-              u.first_name, u.last_name, u.phone, u.grad_year, u.marketing_opt_in, u.email_verified_at, u.phone_verified_at,
+              u.first_name, u.last_name, u.phone, u.grad_year, u.marketing_opt_in, u.email_verified_at, u.phone_verified_at, u.read_only,
               s.created_at AS s_created, s.last_seen_at AS s_seen, s.reauth_at AS s_reauth, s.device_id AS s_device, s.verify_pending AS s_verify, s.verify_reason AS s_vreason
        FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ?`,
     )
@@ -122,10 +135,11 @@ export async function loadUser(c: Context<AppEnv>, next: Next) {
       .first<User & { s_created: number | null; s_seen: number | null; s_reauth: number | null; s_device: string | null; s_verify: number | null; s_vreason: string | null }>();
     const created = row?.s_created ?? t;
     const seen = row?.s_seen ?? t;
-    if (row && (t - seen > IDLE_SECONDS || t - created > MAX_SESSION_SECONDS)) {
+    const lim = sessionLimits(row?.read_only);
+    if (row && (t - seen > lim.idle || t - created > lim.max)) {
       await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(th).run();
       deleteCookie(c, COOKIE, { path: '/' });
-      c.set('sessionEnded', t - created > MAX_SESSION_SECONDS ? 'expired' : 'idle');
+      c.set('sessionEnded', t - created > lim.max ? 'expired' : 'idle');
     } else if (row) {
       const { s_created, s_seen, s_reauth, s_device, s_verify, s_vreason, ...user } = row;
       c.set('user', user as User);
@@ -151,6 +165,21 @@ export async function loadUser(c: Context<AppEnv>, next: Next) {
       for (const e of all) if (isStaff(user as User) || (await courseOpen(c.env.DB, e))) { enr = e; break; }
       c.set('enrollment', enr);
     }
+  }
+  await next();
+}
+
+/** Changes the read-only Assistant account may still make: signing out and keeping its own sign-in alive. */
+const READ_ONLY_ALLOWED = new Set(['/sign-out', '/session/ping']);
+/**
+ * The read-only Assistant account can look at everything staff can see but change nothing: every request other than
+ * GET/HEAD is refused here, before any route runs (owner, 3 Dec 2026).
+ */
+export async function readOnlyGuard(c: Context<AppEnv>, next: Next) {
+  const user = c.get('user');
+  if (user?.read_only === 1 && c.req.method !== 'GET' && c.req.method !== 'HEAD' && !READ_ONLY_ALLOWED.has(c.req.path.replace(/\/+$/, ''))) {
+    await audit(c.env.DB, { actorId: user.id, action: 'readonly.denied', detail: { path: c.req.path, method: c.req.method }, ip: c.req.header('cf-connecting-ip') ?? null });
+    return c.text('This is a read-only assistant account. It can look but cannot change anything. Ask the owner to make this change.', 403);
   }
   await next();
 }
@@ -296,5 +325,11 @@ async function logged(c: Context<AppEnv>, next: Next) {
 /** Every few minutes: remove sign-ins that can no longer be used (idle 30 minutes, or older than 24 hours). */
 export async function pruneSessions(db: D1Database) {
   const t = Math.floor(Date.now() / 1000);
-  await db.prepare('DELETE FROM sessions WHERE last_seen_at < ? OR created_at < ?').bind(t - IDLE_SECONDS, t - MAX_SESSION_SECONDS).run();
+  await db
+    .prepare(
+      `DELETE FROM sessions WHERE CASE WHEN (SELECT read_only FROM users WHERE users.id = sessions.user_id) = 1
+         THEN last_seen_at < ? OR created_at < ? ELSE last_seen_at < ? OR created_at < ? END`,
+    )
+    .bind(t - READ_ONLY_IDLE_SECONDS, t - READ_ONLY_MAX_SESSION_SECONDS, t - IDLE_SECONDS, t - MAX_SESSION_SECONDS)
+    .run();
 }

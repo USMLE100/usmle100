@@ -391,7 +391,7 @@ admin.post('/enrolling', async (c) => {
 
 admin.get('/team', async (c) => {
   const me = c.get('user')!;
-  const staff = (await c.env.DB.prepare("SELECT id, name, email, role, is_owner, created_at FROM users WHERE role IN ('admin', 'faculty') ORDER BY role, name COLLATE NOCASE").all<any>()).results;
+  const staff = (await c.env.DB.prepare("SELECT id, name, email, role, is_owner, read_only, created_at FROM users WHERE role IN ('admin', 'faculty') ORDER BY role, name COLLATE NOCASE").all<any>()).results;
   return c.html(
     <PortalLayout shell={c.get('shell')} title="Admin: team" active="admin-team" user={me}>
       <Eyebrow>Admin</Eyebrow>
@@ -401,12 +401,13 @@ admin.get('/team', async (c) => {
       <p class="muted">
         New accounts are always students. Only the <strong>owner</strong> can make someone faculty or admin here.{' '}
         <strong>Faculty</strong> can write and approve questions and manage lecture and Evening Questions recordings.{' '}
-        <strong>Admins</strong> can also manage the schedule, content and students. Prices, settings, access grants, the agreement, reinstatements, lockdown and this team are owner-only.
+        <strong>Admins</strong> can also manage the schedule, content and students. Prices, settings, access grants, the agreement, reinstatements, lockdown and this team are owner-only.{' '}
+        <strong>Assistant (read-only)</strong> can open every admin page but cannot save, approve or change anything; it stays signed in while it is used (up to 3 days idle, 90 days at most) on its registered devices.
       </p>
       {isOwner(me) && <form method="post" action="/admin/team" class="card row" style="align-items:flex-end">
         <label class="field" style="flex:2 1 240px">Email of an existing account<input type="email" name="email" required /></label>
         <label class="field" style="flex:1 1 160px">Role
-          <select name="role"><option value="faculty">Faculty</option><option value="admin">Admin</option><option value="student">Student (remove access)</option></select>
+          <select name="role"><option value="faculty">Faculty</option><option value="admin">Admin</option><option value="assistant">Assistant (read-only)</option><option value="student">Student (remove access)</option></select>
         </label>
         <button class="btn btn-primary" type="submit">Save</button>
       </form>}
@@ -417,7 +418,7 @@ admin.get('/team', async (c) => {
             {staff.map((u: any) => (
               <tr>
                 <td>{u.name}{u.id === me.id && ' (you)'}<br /><span class="muted small">{u.email}</span></td>
-                <td>{u.is_owner ? <span class="chip">Owner</span> : u.role === 'admin' ? <span class="chip">Admin</span> : <span class="chip chip-sand">Faculty</span>}</td>
+                <td>{u.is_owner ? <span class="chip">Owner</span> : u.read_only ? <span class="chip chip-sand">Assistant (read-only)</span> : u.role === 'admin' ? <span class="chip">Admin</span> : <span class="chip chip-sand">Faculty</span>}</td>
                 <td class="muted small">{String(u.created_at).slice(0, 10)}</td>
               </tr>
             ))}
@@ -431,21 +432,28 @@ admin.get('/team', async (c) => {
 admin.post('/team', async (c) => {
   const f = await c.req.parseBody();
   const email = String(f.email ?? '').trim().toLowerCase();
-  const role = String(f.role ?? '');
+  const picked = String(f.role ?? '');
   const bad = (m: string) => c.redirect('/admin/team?error=' + encodeURIComponent(m));
-  if (!['student', 'faculty', 'admin'].includes(role)) return bad('Pick a role.');
-  const u = await c.env.DB.prepare('SELECT id, role, is_owner, status FROM users WHERE email = ?').bind(email).first<{ id: number; role: string; is_owner: number; status: string }>();
+  if (!['student', 'faculty', 'admin', 'assistant'].includes(picked)) return bad('Pick a role.');
+  // The Assistant is an admin that can only look (read_only = 1); it never counts as one of the real admins.
+  const role = picked === 'assistant' ? 'admin' : picked;
+  const readOnly = picked === 'assistant' ? 1 : 0;
+  const u = await c.env.DB.prepare('SELECT id, role, is_owner, status, read_only FROM users WHERE email = ?').bind(email).first<{ id: number; role: string; is_owner: number; status: string; read_only: number }>();
   if (!u) return bad(`No account uses ${email}. They need to create one first.`);
   if (u.is_owner === 1) return bad('The owner’s role cannot be changed.');
   if (u.status === 'suspended' && role !== 'student') return bad('That account is suspended. Reinstate it first.');
-  if (u.role === 'admin' && role !== 'admin') {
-    const admins = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin'").first<{ n: number }>())?.n ?? 0;
+  const wasRealAdmin = u.role === 'admin' && u.read_only !== 1;
+  if (wasRealAdmin && !(role === 'admin' && readOnly === 0)) {
+    const admins = (await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND read_only = 0").first<{ n: number }>())?.n ?? 0;
     if (admins <= 1) return bad('There must always be at least one admin. Make someone else an admin first.');
   }
-  // Only change the role if it is still what we read, so two admins acting at once cannot remove the last admin.
-  await c.env.DB.prepare("UPDATE users SET role = ? WHERE id = ? AND role = ? AND (? = 'admin' OR role <> 'admin' OR (SELECT COUNT(*) FROM users WHERE role = 'admin') > 1)")
-    .bind(role, u.id, u.role, role).run();
-  if (role !== u.role) await c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id).run(); // new permissions take effect at next sign-in
+  // Only change the role if it is still what we read, so two admins acting at once cannot remove the last (real) admin.
+  await c.env.DB.prepare(
+    `UPDATE users SET role = ?1, read_only = ?2 WHERE id = ?3 AND role = ?4 AND read_only = ?5
+       AND ((?1 = 'admin' AND ?2 = 0) OR role <> 'admin' OR read_only = 1 OR (SELECT COUNT(*) FROM users WHERE role = 'admin' AND read_only = 0) > 1)`,
+  )
+    .bind(role, readOnly, u.id, u.role, u.read_only ?? 0).run();
+  if (role !== u.role || readOnly !== (u.read_only ?? 0)) await c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(u.id).run(); // new permissions take effect at next sign-in
   return c.redirect('/admin/team?ok=1');
 });
 

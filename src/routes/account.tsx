@@ -1,7 +1,7 @@
 import { Hono, type Context } from 'hono';
 import type { AppEnv } from '../lib/types';
 import { isStaff } from '../lib/types';
-import { IDLE_SECONDS, MAX_SESSION_SECONDS, destroySession, hashPassword, requireUser, sha256Hex, verifyPassword } from '../lib/auth';
+import { destroySession, sessionLimits, hashPassword, requireUser, sha256Hex, verifyPassword } from '../lib/auth';
 import { PublicLayout, PortalLayout, PageHead, Flash, Eyebrow } from '../views/layout';
 import { EXAMS, MARKETING_TEXT, gradYears, normalizePhone, validName } from '../lib/profile';
 import { passwordProblem, MIN_PASSWORD } from '../lib/passwords';
@@ -23,7 +23,8 @@ account.get('/session/status', (c) => {
   c.header('Cache-Control', 'no-store');
   if (!c.get('user') || !s) return c.json({ ended: c.get('sessionEnded') ?? 'out' }, 401);
   const t = epoch();
-  return c.json({ idleLeft: Math.max(0, IDLE_SECONDS - (t - s.lastSeenAt)), absoluteLeft: Math.max(0, MAX_SESSION_SECONDS - (t - s.createdAt)) });
+  const lim = sessionLimits(c.get('user')!.read_only);
+  return c.json({ idleLeft: Math.max(0, lim.idle - (t - s.lastSeenAt)), absoluteLeft: Math.max(0, lim.max - (t - s.createdAt)) });
 });
 
 /** "Stay logged in" and activity on a page without requests: extend the inactivity timer. */
@@ -33,7 +34,8 @@ account.post('/session/ping', async (c) => {
   if (!c.get('user') || !s) return c.json({ ended: c.get('sessionEnded') ?? 'out' }, 401);
   const t = epoch();
   await c.env.DB.prepare('UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?').bind(t, s.tokenHash).run();
-  return c.json({ idleLeft: IDLE_SECONDS, absoluteLeft: Math.max(0, MAX_SESSION_SECONDS - (t - s.createdAt)) });
+  const lim = sessionLimits(c.get('user')!.read_only);
+  return c.json({ idleLeft: lim.idle, absoluteLeft: Math.max(0, lim.max - (t - s.createdAt)) });
 });
 
 const paras = (text: string) =>
@@ -211,7 +213,7 @@ account.get('/account', requireUser, async (c) => {
     // Only sign-ins that are still valid (active in the last 30 minutes and less than 24 hours old).
     db
       .prepare('SELECT rowid AS rid, token_hash, created_at, last_seen_at, ip, country, user_agent FROM sessions WHERE user_id = ? AND last_seen_at > ? AND created_at > ? ORDER BY last_seen_at DESC LIMIT 20')
-      .bind(u.id, Math.floor(Date.now() / 1000) - IDLE_SECONDS, Math.floor(Date.now() / 1000) - MAX_SESSION_SECONDS)
+      .bind(u.id, Math.floor(Date.now() / 1000) - sessionLimits(u.read_only).idle, Math.floor(Date.now() / 1000) - sessionLimits(u.read_only).max)
       .all<any>(),
     db.prepare("SELECT id, label, status, first_seen, last_seen, last_country FROM devices WHERE user_id = ? AND status IN ('active', 'pending') ORDER BY status, first_seen").bind(u.id).all<any>(),
     db
