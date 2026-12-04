@@ -169,8 +169,22 @@ export async function loadUser(c: Context<AppEnv>, next: Next) {
   await next();
 }
 
-/** Changes the read-only Assistant account may still make: signing out and keeping its own sign-in alive. */
-const READ_ONLY_ALLOWED = new Set(['/sign-out', '/session/ping']);
+/**
+ * Changes the read-only Assistant account may still make: signing out, keeping its own sign-in alive, and securing its
+ * own sign-in with a passkey (staff accounts must have one). Removing a passkey stays blocked.
+ */
+const READ_ONLY_ALLOWED = new Set([
+  '/sign-out',
+  '/session/ping',
+  '/account/passkeys/send-codes',
+  '/account/passkeys/check',
+  '/account/passkeys/options',
+  '/account/passkeys/verify',
+  '/account/passkeys/codes',
+  '/account/passkey/options',
+  '/account/passkey/verify',
+  '/account/passkey/recovery',
+]);
 /**
  * The read-only Assistant account can look at everything staff can see but change nothing: every request other than
  * GET/HEAD is refused here, before any route runs (owner, 3 Dec 2026).

@@ -68,6 +68,9 @@ describe('read-only Assistant account', () => {
     }
     expect(await db.prepare('SELECT COUNT(*) AS n FROM cohort_days_off').first<{ n: number }>()).toEqual(before);
     expect((await db.prepare('SELECT read_only FROM users WHERE id = ?').bind(a.id).first<any>()).read_only).toBe(1);
+    // It can still start adding a passkey to its own account (staff need one), but never remove one.
+    expect((await req('/account/passkeys/options', { cookie, form: {} })).status).not.toBe(403);
+    expect((await req('/account/passkeys/1/remove', { cookie, form: {} })).status).toBe(403);
     // Signing out still works.
     expect((await req('/sign-out', { cookie, form: {} })).status).toBe(302);
   });
