@@ -43,7 +43,7 @@ beforeAll(async () => {
 });
 
 describe('real-world viewing sequence (5-minute lecture)', () => {
-  it('End Lecture, reopening, refreshing and a second device resume the same viewing; two full plays use both views; the third is refused', async () => {
+  it('End Lecture, reopening, refreshing and a second device resume the same viewing; three full plays use all 3 views; the fourth is refused', async () => {
     // Open, play 1 minute, End Lecture, reopen: same viewing, nothing used.
     let c = await claim('aaaaaaaaaaa1');
     expect(c.state).toBe('ok');
@@ -64,7 +64,7 @@ describe('real-world viewing sequence (5-minute lecture)', () => {
 
     // Play through to the end: the first view is used at 65% (195 of 300 seconds).
     const r1 = await play(c, 'aaaaaaaaaaa3', 60, LEN);
-    expect(r1).toMatchObject({ state: 'done', viewsLeft: 1 });
+    expect(r1).toMatchObject({ state: 'done', viewsLeft: 2 });
     expect((await sessions()).map((s: any) => s.counted)).toEqual([1]);
 
     // Start Lecture again: a NEW viewing (the second view); End Lecture and reopen keep it.
@@ -78,17 +78,24 @@ describe('real-world viewing sequence (5-minute lecture)', () => {
     c = await claim('aaaaaaaaaaa4');
     expect(c.sid).toBe(second);
     const r2 = await play(c, 'aaaaaaaaaaa4', 120, LEN);
-    expect(r2).toMatchObject({ state: 'done', viewsLeft: 0 });
+    expect(r2).toMatchObject({ state: 'done', viewsLeft: 1 });
 
-    // Third attempt, from any tab or device: refused, with no video link; the request option is offered.
+    // A third viewing (owner, 16 Dec 2026: 3 views per paid lecture).
+    await release('aaaaaaaaaaa4', LEN);
+    c = await claim('aaaaaaaaaaa4');
+    expect(c.state).toBe('ok');
+    const r3 = await play(c, 'aaaaaaaaaaa4', 0, LEN);
+    expect(r3).toMatchObject({ state: 'done', viewsLeft: 0 });
+
+    // Fourth attempt, from any tab or device: refused, with no video link; the request option is offered.
     await release('aaaaaaaaaaa4', LEN);
     for (const tab of ['aaaaaaaaaaa4', 'aaaaaaaaaaa5']) {
-      const third = await claim(tab);
-      expect(third.state).toBe('locked');
-      expect(third.src).toBeUndefined();
-      expect(third).toMatchObject({ allowed: 2, used: 2, request: true });
+      const fourth = await claim(tab);
+      expect(fourth.state).toBe('locked');
+      expect(fourth.src).toBeUndefined();
+      expect(fourth).toMatchObject({ allowed: 3, used: 3, request: true });
     }
-    expect((await sessions()).map((s: any) => [s.counted, s.counted_reason])).toEqual([[1, '65%'], [1, '65%']]);
+    expect((await sessions()).map((s: any) => [s.counted, s.counted_reason])).toEqual([[1, '65%'], [1, '65%'], [1, '65%']]);
   });
 
 
@@ -159,6 +166,6 @@ describe('uninterrupted playback after 65% (owner, 4 Nov 2026)', () => {
     const email = `buyer-${Date.now()}@example.com`;
     const su = await worker.fetch(new Request(BASE + '/sign-up', { method: 'POST', redirect: 'manual', body: new URLSearchParams({ ...SIGNUP, email, password: 'correct-horse-battery' }), headers: { origin: BASE, 'sec-fetch-site': 'same-origin', 'content-type': 'application/x-www-form-urlencoded' } }));
     const enroll = await (await worker.fetch(new Request(BASE + '/enroll', { headers: { cookie: cookies(su) } }))).text();
-    expect(enroll).toMatch(/watched twice per enrollment/); // the purchase page still discloses the limit
+    expect(enroll).toMatch(/watched 3 times per enrollment/); // the purchase page still discloses the limit
   });
 });

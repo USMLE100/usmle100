@@ -450,7 +450,7 @@ security.get('/views', async (c) => {
       <h1>Lecture views</h1>
       {c.req.query('ok') && <Flash>Saved.</Flash>}
       {c.req.query('error') && <Flash kind="error">{c.req.query('error')}</Flash>}
-      <p class="muted">Paid lectures: 2 views per lecture for each enrollment. Free lectures: 2 views. A view is used at 65% watched or when a started viewing’s 24 hours end; a viewing interrupted by a technical problem keeps its progress and doesn’t give a view back; if it cost the student their views, their request shows “technical interruption recorded”. Students can request one additional view per lecture, which you approve here or on your dashboard. Only the owner can give extra views; every change is logged.</p>
+      <p class="muted">Paid lectures: 3 views per lecture for each enrollment. Free lectures: 2 views. A view is used at 65% watched or when a started viewing’s 24 hours end; a viewing interrupted by a technical problem keeps its progress and doesn’t give a view back; if it cost the student their views, their request shows “technical interruption recorded”. Students can request one additional view per lecture with one tap; you get an email alert and approve it here or on your dashboard. Only the owner can give extra views; every change is logged.</p>
       <section class="card stack">
         <h2 style="margin:0">Requests for an additional view</h2>
         {requests.length === 0 ? (
@@ -551,10 +551,11 @@ security.post('/views/requests/:id{[0-9]+}/approve', async (c) => {
   await db.batch([
     db.prepare("INSERT INTO view_grants (user_id, item, kind, enrollment_id, extra, reason, granted_by) VALUES (?, ?, 'paid', ?, 1, 'Additional view requested by the student', ?)").bind(r.user_id, r.item, enr.id, me.id),
     db.prepare("UPDATE view_requests SET resolved_at = datetime('now'), resolved_by = ?, outcome = 'granted' WHERE id = ?").bind(me.id, r.id),
+    db.prepare("UPDATE staff_alerts SET resolved_at = datetime('now') WHERE kind = 'view-request' AND user_id = ? AND resolved_at IS NULL").bind(r.user_id),
   ]);
   await audit(db, { actorId: me.id, action: 'views.granted', targetUserId: r.user_id, detail: { item: r.item, kind: 'paid', extra: 1, reason: 'Additional view requested by the student' }, ip: ip(c) });
   // Portal message only (free): no email or text is sent for this.
-  await notify(c.env, r.user_id, { kind: 'views', title: 'Additional view approved', body: `Your request for an additional view of ${await itemLabel(db, r.item)} was approved. You can watch it again now; it continues where you stopped.`, email: false });
+  await notify(c.env, r.user_id, { kind: 'views', title: 'Additional view approved', body: `Your request for an additional view of ${await itemLabel(db, r.item)} was approved. You can watch it again now; it continues where you stopped.` });
   return back('Approved: one additional view added.');
 });
 
@@ -567,6 +568,7 @@ security.post('/views/dismiss', async (c) => {
   const r = await db.prepare('SELECT user_id, item FROM view_requests WHERE id = ? AND resolved_at IS NULL').bind(id).first<{ user_id: number; item: string }>();
   if (r) {
     await db.prepare("UPDATE view_requests SET resolved_at = datetime('now'), resolved_by = ?, outcome = 'declined' WHERE id = ? AND resolved_at IS NULL").bind(me.id, id).run();
+    await db.prepare("UPDATE staff_alerts SET resolved_at = datetime('now') WHERE kind = 'view-request' AND user_id = ? AND resolved_at IS NULL AND NOT EXISTS (SELECT 1 FROM view_requests WHERE user_id = ? AND resolved_at IS NULL)").bind(r.user_id, r.user_id).run();
     await audit(db, { actorId: me.id, action: 'views.declined', targetUserId: r.user_id, detail: { item: r.item }, ip: ip(c) });
     await notify(c.env, r.user_id, { kind: 'views', title: 'Additional view request declined', body: `Your request for an additional view of ${await itemLabel(db, r.item)} was declined. If you think this is a mistake, please contact USMLE100.`, email: false });
   }

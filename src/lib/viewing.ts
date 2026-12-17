@@ -2,7 +2,8 @@
  * Protected video viewing rules (owner decisions R036–R071).
  *
  * Every protected video is named by an item key:
- *   'L:<id>'  a course lecture — paid students of that lecture's cohort: 5 views per lecture per enrollment;
+ *   'L:<id>'  a course lecture — paid students of that lecture's cohort: 3 views per lecture per enrollment, plus one
+ *             more on request when the owner approves;
  *   'F:<id>'  an entry in the owner's Free Lectures list — any signed-in student with a complete profile: 2 views;
  *   'E:<id>'  an Evening Questions class — its subscribers, with no view limit (no owner decision sets one).
  *
@@ -19,7 +20,8 @@ import { currentCohort, defaultLecturesUntil, todayUtc } from './content';
 import { eveningAccess } from './evening';
 
 export const FREE_VIEWS = 2;
-export const PAID_VIEWS = 2;
+/** Owner, 16 Dec 2026: 3 views per paid lecture (was 2). */
+export const PAID_VIEWS = 3;
 /** Extra views a student can ask for per lecture; the owner approves each one (owner, 2 Nov 2026). */
 export const REQUESTABLE_EXTRA = 1;
 /**

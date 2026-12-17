@@ -88,8 +88,8 @@ describe('unique seconds', () => {
   });
 });
 
-describe('paid lectures: 2 views (watch it fully twice), 65% or 24 hours', () => {
-  it('a viewing starts at playback, is used at 65% unique content, and the 3rd viewing is locked', async () => {
+describe('paid lectures: 3 views (owner, 16 Dec 2026), 65% or 24 hours', () => {
+  it('a viewing starts at playback, is used at 65% unique content, and the 4th viewing is locked', async () => {
     const s = await account();
     await enroll(s.id, cohortA);
     const lec = await lecture(cohortA);
@@ -114,15 +114,16 @@ describe('paid lectures: 2 views (watch it fully twice), 65% or 24 hours', () =>
     await rewindBeat(c.sid);
     expect((await beat(s.cookie, c, tab, { add: [[30, 60]], pos: 60 })).state).toBe('ok');
     await rewindBeat(c.sid);
-    expect(await beat(s.cookie, c, tab, { add: [[60, 66]], pos: 66 })).toEqual({ state: 'done', reason: '65%', viewsLeft: 1 });
+    expect(await beat(s.cookie, c, tab, { add: [[60, 66]], pos: 66 })).toEqual({ state: 'done', reason: '65%', viewsLeft: 2 });
     expect(await db.prepare('SELECT completed_at FROM lecture_progress WHERE user_id = ? AND lecture_id = ?').bind(s.id, lec).first()).not.toBeNull();
     // The next viewing resumes where they stopped and no longer shows the first-time notice.
     const again = await claim(s.cookie, lec, tab);
     expect(again).toMatchObject({ state: 'ok', first: false, pos: 66 });
     expect(again.sid).not.toBe(c.sid);
     await watchFull(s.cookie, lec, tab);
+    await watchFull(s.cookie, lec, tab);
     const locked = await claim(s.cookie, lec, tab);
-    expect(locked).toMatchObject({ state: 'locked', allowed: 2, used: 2 });
+    expect(locked).toMatchObject({ state: 'locked', allowed: 3, used: 3 });
     expect(locked.src).toBeUndefined();
   });
 
@@ -167,12 +168,12 @@ describe('paid lectures: 2 views (watch it fully twice), 65% or 24 hours', () =>
     expect((await session(c.sid)).counted).toBe(0);
   });
 
-  it('a new paid enrollment brings 2 fresh views; owner-only extra views', async () => {
+  it('a new paid enrollment brings 3 fresh views; owner-only extra views', async () => {
     const s = await account();
     const e1 = await enroll(s.id, cohortA);
     const lec = await lecture(cohortA);
     const tab = newTab();
-    for (let i = 0; i < 2; i++) await watchFull(s.cookie, lec, tab);
+    for (let i = 0; i < 3; i++) await watchFull(s.cookie, lec, tab);
     expect((await claim(s.cookie, lec, tab)).state).toBe('locked');
     // The student asks; an admin who is not the owner cannot decide; the owner can.
     expect(await json(await req('/play/request', { cookie: s.cookie, json: { item: key(lec) } }))).toEqual({ ok: true });
@@ -187,12 +188,12 @@ describe('paid lectures: 2 views (watch it fully twice), 65% or 24 hours', () =>
     expect((await req('/admin/views/grant', { cookie: owner.cookie, form: grant })).status).toBe(302);
     expect((await claim(s.cookie, lec, tab)).state).toBe('ok');
     expect(await db.prepare("SELECT 1 FROM audit_log WHERE action = 'views.granted' AND target_user_id = ?").bind(s.id).first()).not.toBeNull();
-    // A renewal: the old enrollment ends, a new one starts with 2 fresh views (history kept).
+    // A renewal: the old enrollment ends, a new one starts with 3 fresh views (history kept).
     await db.prepare("UPDATE enrollments SET status = 'cancelled' WHERE id = ?").bind(e1).run();
     await enroll(s.id, cohortA);
     const fresh = await claim(s.cookie, lec, tab);
     expect(fresh.state).toBe('ok');
-    expect((await db.prepare('SELECT COUNT(*) AS n FROM view_sessions WHERE user_id = ? AND counted = 1').bind(s.id).first<any>()).n).toBe(2);
+    expect((await db.prepare('SELECT COUNT(*) AS n FROM view_sessions WHERE user_id = ? AND counted = 1').bind(s.id).first<any>()).n).toBe(3);
   });
 
   it('another cohort’s lecture, or no program at all, gets no video link', async () => {
@@ -314,14 +315,15 @@ describe('Free Lectures list (R035–R046)', () => {
 });
 
 describe('additional view on request, and technical failures (owner, 2 Nov 2026)', () => {
-  it('after both views: request → owner approves with one click → one more view, progress kept; no second extra', async () => {
+  it('after all 3 views: request → owner approves with one click → one more view, progress kept; no second extra', async () => {
     const s = await account();
     await enroll(s.id, cohortA);
     const lec = await lecture(cohortA);
     const tab = newTab();
     await watchFull(s.cookie, lec, tab);
     await watchFull(s.cookie, lec, tab);
-    expect(await claim(s.cookie, lec, tab)).toMatchObject({ state: 'locked', allowed: 2, used: 2, request: true, requested: false });
+    await watchFull(s.cookie, lec, tab);
+    expect(await claim(s.cookie, lec, tab)).toMatchObject({ state: 'locked', allowed: 3, used: 3, request: true, requested: false });
     expect(await json(await req('/play/request', { cookie: s.cookie, json: { item: key(lec) } }))).toEqual({ ok: true });
     expect(await claim(s.cookie, lec, tab)).toMatchObject({ state: 'locked', requested: true });
     const rq = (await db.prepare('SELECT id FROM view_requests WHERE user_id = ? AND resolved_at IS NULL').bind(s.id).first<{ id: number }>())!;
@@ -338,14 +340,14 @@ describe('additional view on request, and technical failures (owner, 2 Nov 2026)
     // One more viewing; earlier progress, history and the place reached are kept.
     const third = await claim(s.cookie, lec, tab);
     expect(third).toMatchObject({ state: 'ok', first: false, pos: 91 });
-    expect((await db.prepare('SELECT COUNT(*) AS n FROM view_sessions WHERE user_id = ? AND counted = 1').bind(s.id).first<any>()).n).toBe(2);
+    expect((await db.prepare('SELECT COUNT(*) AS n FROM view_sessions WHERE user_id = ? AND counted = 1').bind(s.id).first<any>()).n).toBe(3);
     expect(await db.prepare('SELECT completed_at FROM lecture_progress WHERE user_id = ? AND lecture_id = ?').bind(s.id, lec).first()).not.toBeNull();
     // Using it: no further request is possible for this lecture.
     await rewindBeat(third.sid);
     await beat(s.cookie, third, tab, { add: [] });
     await rewindBeat(third.sid);
     expect((await beat(s.cookie, third, tab, { add: [[0, 91]] })).state).toBe('done');
-    expect(await claim(s.cookie, lec, tab)).toMatchObject({ state: 'locked', allowed: 3, used: 3, request: false });
+    expect(await claim(s.cookie, lec, tab)).toMatchObject({ state: 'locked', allowed: 4, used: 4, request: false });
     expect((await req('/play/request', { cookie: s.cookie, json: { item: key(lec) } })).status).toBe(403);
     // Approving twice is refused.
     expect((await req(`/admin/views/requests/${rq.id}/approve`, { cookie: owner.cookie, form: {} })).headers.get('location')).toMatch(/error=/);
@@ -356,6 +358,7 @@ describe('additional view on request, and technical failures (owner, 2 Nov 2026)
     await enroll(s.id, cohortA);
     const lec = await lecture(cohortA);
     const tab = newTab();
+    await watchFull(s.cookie, lec, tab);
     await watchFull(s.cookie, lec, tab);
     await watchFull(s.cookie, lec, tab);
     await req('/play/request', { cookie: s.cookie, json: { item: key(lec) } });
@@ -388,9 +391,17 @@ describe('additional view on request, and technical failures (owner, 2 Nov 2026)
     expect((await session(c.sid)).counted_reason).toBe('expired');
     // When views run out, the owner sees the interruption next to the request.
     await watchFull(s.cookie, lec, tab);
+    await watchFull(s.cookie, lec, tab);
     await req('/play/request', { cookie: s.cookie, json: { item: key(lec) } });
     const owner = await account('owner');
     expect(await (await req('/dashboard', { cookie: owner.cookie })).text()).toContain('Technical interruption recorded');
+    // The request also raises an alert for the owner (emailed to her), cleared once she decides (owner, 16 Dec 2026).
+    const alert = await db.prepare("SELECT message, resolved_at FROM staff_alerts WHERE kind = 'view-request' AND user_id = ? ORDER BY id DESC").bind(s.id).first<any>();
+    expect(alert.message).toContain('asked for 1 more view of');
+    expect(alert.resolved_at).toBeNull();
+    const rq = (await db.prepare('SELECT id FROM view_requests WHERE user_id = ? AND resolved_at IS NULL').bind(s.id).first<{ id: number }>())!;
+    await req(`/admin/views/requests/${rq.id}/approve`, { cookie: owner.cookie, form: {} });
+    expect((await db.prepare("SELECT resolved_at FROM staff_alerts WHERE kind = 'view-request' AND user_id = ?").bind(s.id).first<any>()).resolved_at).not.toBeNull();
   });
 
   it('an interruption is not recorded without real watching, and unknown reports are ignored', async () => {
@@ -418,6 +429,7 @@ describe('additional view on request, and technical failures (owner, 2 Nov 2026)
     const tab = newTab();
     await watchFull(s.cookie, lec, tab);
     await watchFull(s.cookie, lec, tab);
+    await watchFull(s.cookie, lec, tab);
     await req('/play/request', { cookie: s.cookie, json: { item: key(lec) } });
     const rq = (await db.prepare('SELECT id FROM view_requests WHERE user_id = ? AND resolved_at IS NULL').bind(s.id).first<{ id: number }>())!;
     const owner = await account('owner');
@@ -430,6 +442,7 @@ describe('additional view on request, and technical failures (owner, 2 Nov 2026)
     // An approval on another student's request sends the matching message.
     const s2 = await account();
     await enroll(s2.id, cohortA);
+    await watchFull(s2.cookie, lec, tab);
     await watchFull(s2.cookie, lec, tab);
     await watchFull(s2.cookie, lec, tab);
     await req('/play/request', { cookie: s2.cookie, json: { item: key(lec) } });

@@ -10,7 +10,7 @@ import { Icon } from '../views/icons';
 import { ProtectedPlayer } from '../views/player';
 import { clock } from '../lib/catalog';
 import { reportSharing } from '../lib/devices';
-import { REQUESTABLE_EXTRA, claimTab, lastPosition, mayContinue, openOrCreate, parseKey, profileComplete, recordBeat, releaseTab, resolve, sourceVideo, viewState, type Beat, type FreeRow, type Session } from '../lib/viewing';
+import { REQUESTABLE_EXTRA, claimTab, itemLabel, lastPosition, mayContinue, openOrCreate, parseKey, profileComplete, recordBeat, releaseTab, resolve, sourceVideo, viewState, type Beat, type FreeRow, type Session } from '../lib/viewing';
 
 /**
  * Protected playback (lib/viewing) and the members' Free Lectures pages. Mounted before the portal router,
@@ -200,6 +200,11 @@ play.post('/play/request', async (c) => {
   if (!(await canRequest(db, user.id, item, r.access.kind, v.extra))) return c.json({ ok: false, reason: 'no more requests' }, 403);
   if (!(await db.prepare('SELECT 1 FROM view_requests WHERE user_id = ? AND item = ? AND resolved_at IS NULL').bind(user.id, item).first())) {
     await db.prepare('INSERT INTO view_requests (user_id, item, kind) VALUES (?, ?, ?)').bind(user.id, item, r.access.kind).run();
+    // Tell the owner right away (owner, 16 Dec 2026): the alert is emailed to her and shows in Requests & alerts.
+    await db
+      .prepare("INSERT INTO staff_alerts (level, kind, user_id, message) VALUES ('warning', 'view-request', ?, ?)")
+      .bind(user.id, `${user.name || user.email} asked for 1 more view of ${await itemLabel(db, item)}. Approve or decline it on your dashboard or in Admin → Lecture views.`)
+      .run();
     await audit(db, { actorId: user.id, action: 'views.requested', targetUserId: user.id, detail: { item, kind: r.access.kind }, ip: ip(c) });
   }
   return c.json({ ok: true });
