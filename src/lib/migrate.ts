@@ -39,6 +39,7 @@ import m0039 from '../../migrations/0039_thanksgiving_days_off.sql';
 import m0040 from '../../migrations/0040_thanksgiving_taught.sql';
 import m0041 from '../../migrations/0041_read_only_assistant.sql';
 import m0042 from '../../migrations/0042_dec9_dec14_off.sql';
+import m0043 from '../../migrations/0043_three_views_wording.sql';
 
 /**
  * Database migrations run by the Worker itself on first request, so deploys
@@ -86,6 +87,7 @@ const MIGRATIONS: [string, string][] = [
   ['0040_thanksgiving_taught', m0040],
   ['0041_read_only_assistant', m0041],
   ['0042_dec9_dec14_off', m0042],
+  ['0043_three_views_wording', m0043],
 ];
 
 export function statements(sql: string): string[] {
